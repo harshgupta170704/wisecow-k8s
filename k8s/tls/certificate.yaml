@@ -1,0 +1,21 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wisecow-tls
+  namespace: wisecow
+spec:
+  secretName: wisecow-tls
+  commonName: wisecow.local
+  dnsNames:
+    - wisecow.local
+  duration: 2160h
+  renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    # for a real domain, switch this to letsencrypt-prod (see letsencrypt-issuer.example.yaml)
+    name: wisecow-ca-issuer
+    kind: ClusterIssuer
+    group: cert-manager.io

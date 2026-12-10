@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: wisecow
+  labels:
+    app.kubernetes.io/part-of: wisecow
+    # the app runs as non-root with no privileges, so the restricted profile fits
+    pod-security.kubernetes.io/enforce: restricted

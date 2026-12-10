@@ -1,0 +1,37 @@
+# A small private CA run by cert-manager, used for local clusters (kind, minikube)
+# where a public certificate authority can't reach the cluster.
+# 1) a self-signed issuer only used to sign the CA certificate
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned-bootstrap
+spec:
+  selfSigned: {}
+---
+# 2) the CA certificate itself, kept in the cert-manager namespace
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wisecow-root-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: wisecow-root-ca
+  secretName: wisecow-root-ca
+  duration: 8760h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: selfsigned-bootstrap
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+# 3) an issuer that signs app certificates with that CA
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: wisecow-ca-issuer
+spec:
+  ca:
+    secretName: wisecow-root-ca

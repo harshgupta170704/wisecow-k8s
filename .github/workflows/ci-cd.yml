@@ -1,0 +1,199 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/${{ github.repository }}
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: Lint and test the scripts (Problem Statement 2)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: shellcheck
+        run: shellcheck scripts/*.sh ci/*.sh
+
+      - name: System health monitor, normal thresholds
+        run: ./scripts/system_health.sh --cpu 95 --mem 95 --disk 95 --procs 5000 --log health.log
+
+      - name: System health monitor, forced alert (expects exit code 1 and a log entry)
+        run: |
+          set +e
+          ./scripts/system_health.sh --cpu 0 --mem 0 --log alert.log
+          code=$?
+          set -e
+          echo "exit code: $code"
+          test "$code" -eq 1
+          grep -q "ALERT" alert.log
+          cat alert.log
+
+      - name: App health checker against a live site (expects UP)
+        run: python3 scripts/app_health_check.py https://github.com https://example.com
+
+      - name: App health checker against a closed port (expects DOWN, exit code 1)
+        run: |
+          set +e
+          python3 scripts/app_health_check.py http://127.0.0.1:9 --retries 2 --delay 1 --timeout 2
+          code=$?
+          set -e
+          echo "exit code: $code"
+          test "$code" -eq 1
+
+  build:
+    name: Build, test and push the image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image for a smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: wisecow:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test the container
+        run: |
+          docker run -d --name wisecow -p 4499:4499 wisecow:test
+          for attempt in $(seq 1 15); do
+            if curl -s --max-time 5 http://localhost:4499/ -o body.html && grep -qF '(oo)' body.html; then
+              cat body.html
+              echo "PASS: container serves a cow on port 4499"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs wisecow
+          echo "FAIL: no cow from the container"
+          exit 1
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image (tags = commit SHA and latest)
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ github.sha }}
+            ${{ env.IMAGE_NAME }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.description=Wisecow cow wisdom web server
+          cache-from: type=gha
+
+  deploy-kind:
+    name: Deploy to Kubernetes (kind) and test over TLS
+    needs: [build, scripts]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull the image that was just pushed
+        run: |
+          docker pull "$IMAGE"
+          docker tag "$IMAGE" "${IMAGE_NAME}:latest"
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: wisecow
+          config: k8s/kind-config.yaml
+
+      - name: Load the image into the cluster
+        run: kind load docker-image "$IMAGE" "${IMAGE_NAME}:latest" --name wisecow
+
+      - name: Install ingress-nginx and cert-manager
+        run: ./ci/install-addons.sh
+
+      - name: Deploy wisecow
+        run: ./ci/deploy.sh "$IMAGE"
+
+      - name: Check the running image matches this commit
+        run: |
+          running=$(kubectl -n wisecow get deployment wisecow -o jsonpath='{.spec.template.spec.containers[0].image}')
+          echo "running image: $running"
+          test "$running" = "$IMAGE"
+
+      - name: Test over HTTPS
+        run: ./ci/verify.sh wisecow.local 127.0.0.1
+
+      - name: App health checker against the deployed app
+        run: |
+          echo "127.0.0.1 wisecow.local" | sudo tee -a /etc/hosts
+          kubectl -n cert-manager get secret wisecow-root-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > wisecow-ca.crt
+          python3 scripts/app_health_check.py https://wisecow.local --cafile wisecow-ca.crt --retries 5
+
+      - name: Show cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide
+          kubectl -n wisecow describe deployment wisecow || true
+          kubectl -n wisecow describe pods || true
+          kubectl -n wisecow logs -l app.kubernetes.io/name=wisecow --tail=50 || true
+          kubectl -n wisecow describe certificate || true
+          kubectl -n ingress-nginx logs deployment/ingress-nginx-controller --tail=50 || true
+
+  deploy-cluster:
+    name: Deploy to a real cluster (runs only when a KUBECONFIG secret is set)
+    needs: deploy-kind
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      KUBECONFIG_B64: ${{ secrets.KUBECONFIG }}
+      IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
+    steps:
+      - name: Skip when no cluster is configured
+        if: env.KUBECONFIG_B64 == ''
+        run: echo "No KUBECONFIG secret in this repository, so there is no real cluster to deploy to. The kind job above already deployed and tested this commit."
+
+      - uses: actions/checkout@v4
+        if: env.KUBECONFIG_B64 != ''
+
+      - name: Deploy
+        if: env.KUBECONFIG_B64 != ''
+        run: |
+          mkdir -p ~/.kube
+          echo "$KUBECONFIG_B64" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+          ./ci/deploy.sh "$IMAGE"
