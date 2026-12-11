@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wisecow</title>
+<meta name="description" content="A random fortune said by a cow, served from a Kubernetes pod.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3CclipPath id='c'%3E%3Crect x='1.5' y='1.5' width='29' height='29' rx='8'/%3E%3C/clipPath%3E%3Crect x='1.5' y='1.5' width='29' height='29' rx='8' fill='%23fff'/%3E%3Cg clip-path='url(%23c)' fill='%23111'%3E%3Cpath d='M-2-2h15c1 5-2 10-7 10s-8-3-8-6z'/%3E%3Cpath d='M19 13c4-2 10 0 10 5s-4 8-8 7-6-3-5-6 1-5 3-6z'/%3E%3Cpath d='M4 22c3-1 7 1 7 4s-2 6-6 6-6-2-5-5 2-4 4-5z'/%3E%3C/g%3E%3Crect x='1.5' y='1.5' width='29' height='29' rx='8' fill='none' stroke='%23111' stroke-width='2.5'/%3E%3C/svg%3E">
+<style>
+/* VOICE everyday toy with a DevOps backstage
+   IDEA a Holstein cow in a pasture, talking: black and white hide, green grass, pink nose
+   PICTURE the fortune in a big comic speech bubble, the real cowsay ASCII cow under it, standing on grass
+   COLOUR white ground, Holstein black ink, pasture green field, nose pink accent on the one button
+   TYPE heavy system sans for headings and the fortune, system mono for the cow and the pod facts
+   LAYOUT laptop: bubble and cow left two thirds, title and controls right, grass across, green field with pod facts
+          phone: title, bubble and cow, controls, grass, pod facts */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101010);--ink:light-dark(#111111,#f2f2ee);--muted:light-dark(#545454,#b4b4ac);--paper:light-dark(#ffffff,#1a1a1a);--rule:light-dark(#e6e6e2,#2c2c2c);--grass:light-dark(#3aa655,#1f6e36);--grass2:light-dark(#2b8a44,#17592b);--onfield:light-dark(#0b2311,#eef7ef);--pink:#ff8fab;--pad:max(5vw,16px);--mono:ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+a{color:inherit;text-underline-offset:3px}
+code{font-family:var(--mono)}
+.wrap{max-width:1240px;margin-inline:auto}
+header{padding:14px var(--pad);border-bottom:1px solid var(--rule)}
+header .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;flex-wrap:wrap}
+.brand{display:inline-flex;align-items:center;gap:10px;font-size:22px;font-weight:800;letter-spacing:-.02em;text-decoration:none}
+.brand svg{width:30px;height:30px;flex:none}
+.brand .hide{fill:var(--paper)}
+.brand .spots{fill:var(--ink)}
+.brand .edge{fill:none;stroke:var(--ink);stroke-width:2.5}
+.top-link{font-size:15px;font-weight:600}
+.stage{padding:clamp(24px,4vw,56px) var(--pad) 0}
+.stage .wrap{display:grid;gap:clamp(24px,3vw,48px);grid-template-columns:minmax(0,1fr);grid-template-areas:"title" "pic" "controls"}
+.title{grid-area:title}
+.pic{grid-area:pic;margin:0;container-type:inline-size}
+.controls{grid-area:controls;padding-bottom:clamp(20px,3vw,32px)}
+h1{margin:0 0 12px;font-size:clamp(34px,4vw,52px);line-height:1.05;letter-spacing:-.025em;font-weight:800}
+.lede{margin:0;color:var(--muted);max-width:30em}
+.lede code{color:var(--ink);font-size:.94em}
+.bubble{width:fit-content;max-width:100%;margin:0;padding:clamp(20px,3.2vw,36px) clamp(22px,3.6vw,44px);background:var(--paper);border:3px solid var(--ink);border-radius:28px;box-shadow:7px 7px 0 var(--ink);transform-origin:12% 100%;animation:pop .35s ease-out both}
+.say{margin:0;font-weight:700;letter-spacing:-.015em;line-height:1.2;white-space:pre-line;overflow-wrap:anywhere}
+.s-big{font-size:clamp(26px,3.6vw,44px)}
+.s-mid{font-size:clamp(22px,2.7vw,32px)}
+.s-small{font-size:clamp(18px,2vw,24px);line-height:1.35}
+.by{margin:14px 0 0;color:var(--muted);font-weight:500}
+.by::before{content:"\2014\00a0"}
+.cow{margin:12px 0 0;font:500 16px/1.15 var(--mono);font-size:clamp(9px,calc(100cqi / (var(--cols,40) * .62)),30px);white-space:pre;overflow-x:auto}
+.ask{display:inline-flex;align-items:center;gap:10px;min-height:54px;padding:0 28px;background:var(--pink);color:#111;border:3px solid var(--ink);border-radius:999px;box-shadow:4px 4px 0 var(--ink);font-size:18px;font-weight:800;text-decoration:none;transition:transform .08s,box-shadow .08s}
+.ask svg{width:20px;height:20px}
+.ask:hover{transform:translate(-1px,-1px);box-shadow:5px 5px 0 var(--ink)}
+.ask:active{transform:translate(3px,3px);box-shadow:1px 1px 0 var(--ink)}
+.pick{margin:28px 0 10px;font-size:15px;font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+.chip{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:2px solid var(--ink);border-radius:999px;font-size:15px;font-weight:600;text-decoration:none}
+.chip:hover{background:color-mix(in srgb,var(--ink) 9%,transparent)}
+.chip[aria-current]{background:var(--ink);color:var(--bg)}
+.tip{margin:24px 0 0;font-size:14px;color:var(--muted)}
+.tip code{color:var(--ink);font-size:13.5px;padding:2px 6px;border-radius:6px;background:color-mix(in srgb,var(--ink) 8%,transparent);overflow-wrap:anywhere}
+:focus-visible{outline:3px solid var(--pink);outline-offset:3px}
+.grass{display:block;width:100%;height:34px;margin-top:-8px}
+.grass .b{fill:var(--grass2)}
+.grass .f{fill:var(--grass)}
+.field{background:var(--grass);color:var(--onfield);padding:clamp(24px,3.5vw,48px) var(--pad) 28px}
+.field h2{margin:0 0 10px;font-size:clamp(24px,2.6vw,34px);line-height:1.12;letter-spacing:-.02em;font-weight:800;overflow-wrap:anywhere}
+.field h2 code{font-size:.86em;font-weight:700;letter-spacing:0}
+.note{margin:0 0 28px;max-width:44em}
+.facts{display:grid;grid-template-columns:minmax(0,1fr);margin:0;border-top:2px solid var(--onfield)}
+.facts div{padding:14px 20px 14px 0;border-bottom:1px solid color-mix(in srgb,var(--onfield) 28%,transparent)}
+.facts dt{font-size:14px;font-weight:600}
+.facts dd{margin:4px 0 0;font:600 16px/1.35 var(--mono);overflow-wrap:anywhere}
+.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 24px;margin-top:40px;padding-top:18px;border-top:1px solid color-mix(in srgb,var(--onfield) 28%,transparent);font-size:14px}
+.foot p{margin:0}
+@keyframes pop{from{opacity:0;transform:scale(.94) translateY(8px)}to{opacity:1;transform:none}}
+@media (min-width:560px){.facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:900px){.stage .wrap{grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);grid-template-areas:"pic title" "pic controls";align-items:end}.title{align-self:start}.facts{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (prefers-reduced-motion:reduce){.bubble{animation:none}.ask{transition:none}}
+</style>
+</head>
+<body data-pod="{{POD}}" data-proto="{{PROTO}}">
+<header>
+  <div class="wrap">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><defs><clipPath id="hide"><rect x="1.5" y="1.5" width="29" height="29" rx="8"/></clipPath></defs><rect class="hide" x="1.5" y="1.5" width="29" height="29" rx="8"/><g class="spots" clip-path="url(#hide)"><path d="M-2-2h15c1 5-2 10-7 10s-8-3-8-6z"/><path d="M19 13c4-2 10 0 10 5s-4 8-8 7-6-3-5-6 1-5 3-6z"/><path d="M4 22c3-1 7 1 7 4s-2 6-6 6-6-2-5-5 2-4 4-5z"/></g><rect class="edge" x="1.5" y="1.5" width="29" height="29" rx="8"/></svg>
+      wisecow
+    </a>
+    <a class="top-link" href="{{REPO_URL}}">Source on GitHub</a>
+  </div>
+</header>
+<main>
+  <section class="stage">
+    <div class="wrap">
+      <div class="title">
+        <h1>Ask the cow</h1>
+        <p class="lede">Every visit runs <code>fortune</code> and <code>cowsay</code> on the server, so the cow always has something new to say.</p>
+      </div>
+      <figure class="pic">
+        <blockquote class="bubble">
+          <p class="say s-{{SIZE}}">{{SAYING}}</p>{{BY}}
+        </blockquote>
+        <pre class="cow" style="--cols:{{COW_COLS}}" role="img" aria-label="{{COW_LABEL}}, drawn by cowsay">{{COW_ART}}</pre>
+      </figure>
+      <div class="controls">
+        <a class="ask" href="/?cow={{COW}}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>Ask again</a>
+        <p class="pick" id="pick">Pick a cow</p>
+        <nav aria-labelledby="pick"><ul class="chips">{{CHIPS}}</ul></nav>
+        <p class="tip">Prefer the terminal? <code>curl {{CURL_URL}}</code> gets the classic text cow.</p>
+      </div>
+    </div>
+  </section>
+  <svg class="grass" aria-hidden="true">
+    <defs>
+      <pattern id="blades-back" x="9" width="26" height="34" patternUnits="userSpaceOnUse"><path class="b" d="M0 34 13 10 26 34Z"/></pattern>
+      <pattern id="blades-front" width="17" height="34" patternUnits="userSpaceOnUse"><path class="f" d="M0 34 8.5 16 17 34Z"/></pattern>
+    </defs>
+    <rect width="100%" height="34" fill="url(#blades-back)"/>
+    <rect width="100%" height="34" fill="url(#blades-front)"/>
+  </svg>
+  <section class="field" aria-labelledby="served">
+    <div class="wrap">
+      <h2 id="served">{{HEADLINE}}</h2>
+      <p class="note">{{NOTE}}</p>
+      <dl class="facts">
+        <div><dt>Pod</dt><dd>{{POD}}</dd></div>
+        <div><dt>Node</dt><dd>{{NODE}}</dd></div>
+        <div><dt>Namespace</dt><dd>{{NAMESPACE}}</dd></div>
+        <div><dt>Pod IP</dt><dd>{{POD_IP}}</dd></div>
+        <div><dt>Image built from commit</dt><dd>{{IMAGE}}</dd></div>
+        <div><dt>Connection</dt><dd>{{CONNECTION}}</dd></div>
+      </dl>
+      <footer class="foot">
+        <p>Made by Harsh Gupta on top of <a href="https://github.com/nyrahul/wisecow">nyrahul/wisecow</a> (Apache 2.0).</p>
+        <p>Packaged with Docker, run on Kubernetes, shipped by <a href="{{REPO_URL}}/actions">GitHub Actions</a>.</p>
+      </footer>
+    </div>
+  </section>
+</main>
+</body>
+</html>

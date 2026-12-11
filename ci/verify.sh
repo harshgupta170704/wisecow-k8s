@@ -32,6 +32,27 @@ if ! grep -qF '(oo)' "$BODY"; then
 fi
 echo "PASS: wisecow answered over HTTPS"
 
+echo "== Web page for a browser, through the ingress"
+PAGE=$(mktemp)
+curl -sS --fail --max-time 10 --retry 5 --retry-connrefused --cacert "$CA_FILE" --resolve "${HOST}:443:${ADDR}" \
+    -A 'Mozilla/5.0 (wisecow verify)' "https://${HOST}/" -o "$PAGE"
+if ! grep -qF '<!DOCTYPE html>' "$PAGE"; then
+    echo "FAIL: a browser did not get the web page"
+    exit 1
+fi
+pod=$(sed -n 's/.*data-pod="\([^"]*\)".*/\1/p' "$PAGE" | head -n 1)
+proto=$(sed -n 's/.*data-proto="\([^"]*\)".*/\1/p' "$PAGE" | head -n 1)
+echo "the page says: pod=${pod:-none} connection=${proto:-none}"
+if [[ -z $pod ]] || ! kubectl -n wisecow get pod "$pod" -o name; then
+    echo "FAIL: the page does not name a running wisecow pod"
+    exit 1
+fi
+if [[ $proto != https ]]; then
+    echo "FAIL: the app did not see the request as HTTPS (X-Forwarded-Proto from the ingress)"
+    exit 1
+fi
+echo "PASS: the page was served by pod ${pod} and knows the visitor came over HTTPS"
+
 echo "== Certificate served for ${HOST}"
 echo | openssl s_client -connect "${ADDR}:443" -servername "$HOST" 2>/dev/null \
     | openssl x509 -noout -subject -issuer -dates -ext subjectAltName

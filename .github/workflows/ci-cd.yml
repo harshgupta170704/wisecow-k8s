@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: shellcheck
-        run: shellcheck scripts/*.sh ci/*.sh
+        run: shellcheck wisecow.sh scripts/*.sh ci/*.sh
 
       - name: System health monitor, normal thresholds
         run: ./scripts/system_health.sh --cpu 95 --mem 95 --disk 95 --procs 5000 --log health.log
@@ -68,23 +68,47 @@ jobs:
           context: .
           load: true
           tags: wisecow:test
+          build-args: APP_VERSION=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Smoke test the container
         run: |
           docker run -d --name wisecow -p 4499:4499 wisecow:test
-          for attempt in $(seq 1 15); do
-            if curl -s --max-time 5 http://localhost:4499/ -o body.html && grep -qF '(oo)' body.html; then
-              cat body.html
-              echo "PASS: container serves a cow on port 4499"
-              exit 0
-            fi
-            sleep 2
+          # The server answers one request at a time, so each curl retries if it arrives
+          # while netcat is restarting between requests.
+          get() { curl -sS --max-time 5 --retry 10 --retry-delay 1 --retry-connrefused "$@"; }
+          trap 'docker logs wisecow' ERR
+
+          get http://localhost:4499/ -o body.txt
+          cat body.txt
+          grep -qF '(oo)' body.txt
+          echo "PASS: curl gets the classic text cow"
+
+          get -A 'Mozilla/5.0 (wisecow CI)' -D headers.txt http://localhost:4499/ -o page.html
+          cat headers.txt
+          grep -qi '^content-type: text/html' headers.txt
+          grep -qi '^content-security-policy: ' headers.txt
+          grep -qi '^x-content-type-options: nosniff' headers.txt
+          grep -qF '<!DOCTYPE html>' page.html
+          grep -qF '(oo)' page.html
+          grep -qF "commit/${{ github.sha }}" page.html
+          if grep -qF '{{' page.html; then echo "FAIL: unfilled placeholder in the page"; exit 1; fi
+          echo "PASS: browsers get the web page, with security headers and the commit SHA"
+
+          for cow in tux dragon stegosaurus turtle sheep koala moose; do
+            get -A 'Mozilla/5.0' "http://localhost:4499/?cow=${cow}" -o cow.html
+            grep -qF "href=\"/?cow=${cow}\" aria-current=\"page\"" cow.html
+            echo "PASS: cow ${cow}"
           done
-          docker logs wisecow
-          echo "FAIL: no cow from the container"
-          exit 1
+
+          get -A 'Mozilla/5.0' 'http://localhost:4499/?cow=../../etc/passwd' -o bad.html
+          grep -qF 'href="/?cow=default" aria-current="page"' bad.html
+          echo "PASS: an unknown cow name falls back to the default cow"
+
+          code=$(get -o /dev/null -w '%{http_code}' http://localhost:4499/no-such-page)
+          test "$code" = 404
+          echo "PASS: unknown paths get a 404"
 
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'
@@ -103,6 +127,7 @@ jobs:
           tags: |
             ${{ env.IMAGE_NAME }}:${{ github.sha }}
             ${{ env.IMAGE_NAME }}:latest
+          build-args: APP_VERSION=${{ github.sha }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
