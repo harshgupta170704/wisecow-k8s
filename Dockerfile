@@ -13,7 +13,9 @@ ENV PATH="/usr/games:${PATH}" \
 # directory, so the working directory has to be writable by this user.
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin wisecow
 COPY --chmod=0755 wisecow.sh /opt/wisecow/wisecow.sh
-COPY --chmod=0644 web/index.html /opt/wisecow/web/index.html
+# No --chmod here: BuildKit would give that mode to the web/ folder it creates too, and a
+# folder without the execute bit can't be opened by the non-root user.
+COPY web/index.html /opt/wisecow/web/index.html
 
 # CI passes the commit SHA so the page can show which commit the running image came from
 ARG APP_VERSION=dev
