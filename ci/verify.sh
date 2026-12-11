@@ -34,7 +34,7 @@ echo "PASS: wisecow answered over HTTPS"
 
 echo "== Web page for a browser, through the ingress"
 PAGE=$(mktemp)
-curl -sS --fail --max-time 10 --retry 5 --retry-connrefused --cacert "$CA_FILE" --resolve "${HOST}:443:${ADDR}" \
+curl -sS --fail --max-time 10 --retry 10 --retry-delay 2 --retry-all-errors --cacert "$CA_FILE" --resolve "${HOST}:443:${ADDR}" \
     -A 'Mozilla/5.0 (wisecow verify)' "https://${HOST}/" -o "$PAGE"
 if ! grep -qF '<!DOCTYPE html>' "$PAGE"; then
     echo "FAIL: a browser did not get the web page"

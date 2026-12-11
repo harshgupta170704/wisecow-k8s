@@ -75,10 +75,13 @@ jobs:
       - name: Smoke test the container
         run: |
           docker run -d --name wisecow -p 4499:4499 wisecow:test
-          # The server answers one request at a time, so each curl retries if it arrives
-          # while netcat is restarting between requests.
-          get() { curl -sS --max-time 5 --retry 10 --retry-delay 1 --retry-connrefused "$@"; }
-          trap 'docker logs wisecow' ERR
+          # The server answers one request at a time. Right after start, and for a moment
+          # between requests while netcat restarts, Docker's port proxy accepts the
+          # connection and then resets it, so each curl retries on any connection error.
+          # (HTTP statuses such as 404 are not errors without --fail, so they are not retried.)
+          get() { curl -sS --max-time 5 --retry 15 --retry-delay 1 --retry-all-errors "$@"; }
+          set -E
+          trap 'echo "--- container logs"; docker logs wisecow' ERR
 
           get http://localhost:4499/ -o body.txt
           cat body.txt
